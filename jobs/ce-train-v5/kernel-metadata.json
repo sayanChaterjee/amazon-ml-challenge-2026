@@ -1,0 +1,19 @@
+{
+  "id": "sayanchatterjee264/ce-train-v5",
+  "title": "ce-train-v5",
+  "code_file": "ce-train-v5.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "sayanchatterjee264/amazon-ml-2026"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "sayanchatterjee264/candidates-v5",
+    "sayanchatterjee264/model-v5",
+    "sayanchatterjee264/phase0-eda"
+  ]
+}

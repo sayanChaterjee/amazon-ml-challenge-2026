@@ -9,7 +9,7 @@ Also: recall and false accepts per group, and a transfer check (both stages trai
 with the source country's threshold).
 
 Usage: python src/run_model_v5.py --input /kaggle/input --config /kaggle/input --out-dir /kaggle/working
-Outputs: val_scores.parquet (s1, cand, is_match, p), model/, report.md, importance.csv.
+Outputs: val_scores.parquet (s1, cand, is_match, p), val_scores_<country>.parquet (trained on that country only), model/, report.md, importance.csv.
 """
 import argparse
 import gc
@@ -164,6 +164,7 @@ def main() -> None:
         Xs, Vs = frames(ft, o1, stage1_predict(ms, fpr, c_feats), fva, stage1_predict(ms, fva, c_feats))
         b = fit(Xs.select(fs).to_numpy(), y[on], es[on], fs, seed=SEED + 200, params=params)
         p = predict(b, Vs.select(fs).to_numpy())
+        va_pairs.with_columns(p=pl.Series(p)).write_parquet(out / f"val_scores_{src}.parquet")
         k = tmask & (cva == src)
         ssel, _ = best_sel(p[k], va_pairs.filter(pl.Series(k)), truth, s1_tune.filter(pl.col("country") == src))
         for tgt in sorted(set(cva)):
