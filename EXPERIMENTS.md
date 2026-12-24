@@ -636,3 +636,20 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
   - A high weight hurts on a country the cross-encoder has not seen. mDeBERTa, w 0.2 / 0.5 / 0.8: India -> US 0.9846 / 0.9819 / 0.9798
     (no cross-encoder 0.9843), US -> India 0.9824 / 0.9809 / 0.9784 (0.9812). The matcher here had seen both countries, which favours
     low weights, so the weight for France needs a test where the matcher has not seen the target country either.
+- **2026-12-25, phase 4, step 2: full mDeBERTa cross-encoder** (`src/run_ce_train_v5.py`, Kaggle 2x T4, `ce-train-v5`, 2.03 GPU h plus a
+  0.13 h test). 1.33M random pairs, one epoch, 108 min at 205 pairs/s. Sending only the used word-embedding rows between the GPUs
+  raised the speed from 124 to 205 pairs/s (weights equal to plain DDP: `tests/test_ce_train.py`). **Kept; new best. The raised gate
+  (0.988) is missed by 0.0007; the original phase 4 gate (0.985) is met.**
+
+  | report half, blended with matcher v5 | overall | India | US | singletons | precision | recall |
+  |---|---|---|---|---|---|---|
+  | DistilBERT, w 0.65, tau 0.625 | 0.9862 | 0.9848 | 0.9871 | 0.9831 | 0.9964 | 0.9647 |
+  | **mDeBERTa, w 0.65, tau 0.65** | **0.9873** | 0.9862 | 0.9880 | 0.9928 | 0.9973 | 0.9658 |
+
+  - Gain +0.0011 ± 0.0003. AUC on borderline pairs 0.9504 (DistilBERT 0.9384). False accepts 519 -> 432, of records without a match 163 -> 131.
+  - Averaging both cross-encoders does not help (0.9871), so DistilBERT is dropped.
+- **2026-12-25, blend weight on an unseen country** (`model-v5-transfer`: matcher trained on one country; cross-encoder trained on the
+  same country only, 200k pairs; w and tau tuned there). mDeBERTa, w 0 / 0.2 / 0.35 / 0.5 / 0.65 / 0.8:
+  India -> US 0.9672 / 0.9695 / 0.9703 / 0.9696 / 0.9684 / 0.9692; US -> India 0.8991 / 0.8996 / 0.8993 / 0.9044 / 0.9004 / 0.8933.
+  - This replaces the step 1 warning about high weights (that matcher had seen both countries). A moderate weight (0.35–0.5) suits France.
+  - Limit: only 45% (India -> US) and 32% (US -> India) of the borderline pairs had a cross-encoder score; the others kept the matcher's.
