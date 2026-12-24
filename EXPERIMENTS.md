@@ -551,3 +551,21 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
   - Leaderboard gain +0.6, larger than the validation gain (+0.38): the cross-encoder probably helps France more than US and India.
   - Not finished: the CPU sharded scoring (27 pairs/s per job, too slow).
 
+
+## Redesign (post-competition, branch `redesign`)
+- **2026-12-24, phase 1: blocking v4** (`src/blocking_extra.py`, `src/run_blocking_v4.py`; Kaggle CPU `blocking-v4`, 48 min,
+  peak 14.7 GB). Adds two searches to the saved v3 pieces and retrains the pruner (same 100k train S1, same halves):
+  - confusable states, learned from non-validation train pairs: Telangana -> Andhra Pradesh (19% of Telangana pairs) and
+    Washington DC <-> Washington state (8.5% / 1.5%). Only these states search each other.
+  - every S2/S3 record with an empty address searches all S1 of its country by core name (ties: same legal form first).
+
+  | report half | recall ALL | India | US | avg / median / p95 per S1 |
+  |---|---|---|---|---|
+  | v3 (tau 0.01, cap 10) | 96.85% | 93.96% | 98.78% | 6.56 / 6 / 10 |
+  | **v4 (tau 0.01, cap 15), kept** | **97.61%** | 95.44% | 99.06% | 6.59 / 6 / 13 |
+  | v4 (tau 0.05, cap 20) | 96.95% | 94.53% | 98.57% | 4.92 / 5 / 8 |
+
+  - Groups, v3 -> v4: confusable states India 2.7% -> 94.7%; empty address India 78.9% -> 85.7%, US 80.6% -> 85.3%;
+    Indian script with an address 83.7% -> 85.2% (the starting list itself only has 85.4%, so the search is the limit).
+  - Cost: the empty-address search takes 5 min (India) and 22 min (US); cross-state under 2 min each.
+  - No model yet, so no val F0.5.
