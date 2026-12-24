@@ -598,3 +598,21 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
 
   - Non-Latin names with an address: 99.8%. Empty addresses are now about half of what is still missed
     (India 85.6%, US 86.0%; the starting lists hold 91–92%).
+- **2026-12-24, phase 3, step 2: matcher v5 + cross-encoder** (`src/run_model_v5.py`, Kaggle CPU `model-v5`, 57 min, peak 13.7 GB;
+  `src/run_ce_score.py`, GPU, 0.13 h; `src/run_blend_v5.py`). Two-stage LightGBM on candidates v5, trained without the
+  pruner's 100k S1; the existing DistilBERT cross-encoder, not retrained, blended on borderline pairs. **Gate (0.982) passed; kept.**
+
+  | report half, macro F0.5 | overall | India | US | singletons | precision | recall |
+  |---|---|---|---|---|---|---|
+  | v4 matcher | 0.9748 | 0.9617 | 0.9836 | 0.9680 | 0.9940 | 0.9435 |
+  | v4 + cross-encoder | 0.9786 | 0.9665 | 0.9866 | 0.9849 | 0.9965 | 0.9475 |
+  | v5 matcher | 0.9832 | 0.9814 | 0.9843 | 0.9810 | 0.9950 | 0.9609 |
+  | **v5 + cross-encoder (w 0.65, tau 0.625, margin 0.7)** | **0.9862** | 0.9848 | 0.9871 | 0.9831 | 0.9964 | 0.9647 |
+
+  - Records without a true match, wrongly accepted after the blend: 163 (v4 blend: 156), so the extra bi-encoder hits did little harm.
+  - Remaining loss, F0.5 if only that part were fixed: empty-address pairs in the list but rejected (3,038 pairs) 0.9915;
+    all false accepts removed 0.9891; address present but not in the list (1,180) 0.9885; empty address not in the list (1,096)
+    0.9880; address present but rejected (892) 0.9879. Perfect matcher on these lists: 0.9961. Many empty-address pairs
+    cannot be decided from the data (several S1 share the name), so the first number is an upper bound.
+  - Transfer (both stages trained on one country, no cross-encoder): US -> India 0.8991 (full model 0.9814), India -> US 0.9672
+    (0.9843). An unseen country can score well below the validation average; France stays the main risk.
