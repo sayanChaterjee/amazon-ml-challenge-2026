@@ -616,3 +616,23 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
     cannot be decided from the data (several S1 share the name), so the first number is an upper bound.
   - Transfer (both stages trained on one country, no cross-encoder): US -> India 0.8991 (full model 0.9814), India -> US 0.9672
     (0.9843). An unseen country can score well below the validation average; France stays the main risk.
+- **2026-12-24, phase 4, step 1: cross-encoder comparison** (`src/run_ce_compare.py`, Kaggle 2x T4, `ce-compare-smoke` + `ce-compare`,
+  1.23 GPU h). 200k training pairs per arm, blended with matcher v5; w and tau tuned on the tune half, report half shown.
+  mDeBERTa-v3-base: MIT licence (model card).
+
+  | cross-encoder | training pairs | w | overall | India | US |
+  |---|---|---|---|---|---|
+  | none | – | 0 | 0.9832 | 0.9814 | 0.9843 |
+  | DistilBERT | 200k, 60% hard | 0.35 | 0.9841 | 0.9825 | 0.9852 |
+  | DistilBERT | 200k, random | 0.35 | 0.9843 | 0.9826 | 0.9855 |
+  | **mDeBERTa** | 200k, 60% hard | 0.8 | 0.9858 | 0.9843 | 0.9868 |
+  | DistilBERT (existing) | 1.43M | 0.5 | 0.9862 | 0.9852 | 0.9869 |
+  | mDeBERTa 200k + existing DistilBERT, averaged | – | 0.65 | 0.9863 | 0.9851 | 0.9872 |
+
+  - Same data: mDeBERTa − DistilBERT = +0.0017 ± 0.0005. Hard-pair sampling does not help (−0.0002 ± 0.0002): use random pairs.
+  - Unseen country (cross-encoder trained on one country, scored on the other, w and tau tuned on the source country): at equal w
+    mDeBERTa is level with DistilBERT for India -> US and better for US -> India (+0.0005 at w 0.2 to +0.0062 at w 0.8).
+    With each model's own tuned w: India -> US 0.9798 vs 0.9813 (mDeBERTa loses, w 0.8 vs 0.5), US -> India 0.9809 vs 0.9781.
+  - A high weight hurts on a country the cross-encoder has not seen. mDeBERTa, w 0.2 / 0.5 / 0.8: India -> US 0.9846 / 0.9819 / 0.9798
+    (no cross-encoder 0.9843), US -> India 0.9824 / 0.9809 / 0.9784 (0.9812). The matcher here had seen both countries, which favours
+    low weights, so the weight for France needs a test where the matcher has not seen the target country either.
