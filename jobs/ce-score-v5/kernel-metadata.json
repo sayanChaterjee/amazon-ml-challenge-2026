@@ -1,0 +1,18 @@
+{
+  "id": "sayanchatterjee264/ce-score-v5",
+  "title": "ce-score-v5",
+  "code_file": "ce-score-v5.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "sayanchatterjee264/amazon-ml-2026"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "sayanchatterjee264/candidates-v5",
+    "sayanchatterjee264/ce-train"
+  ]
+}
