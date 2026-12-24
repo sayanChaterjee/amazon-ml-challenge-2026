@@ -585,3 +585,16 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
     report half; 3,899 of the 4,046 non-Latin pairs missing from the v3 candidates are found.
   - 27% of the top-1 hits are records that match no S1, so the matcher still has to reject those.
   - The hits cover validation + pruner train S1 only. The matcher's train S1 and the test set still need a GPU run.
+- **2026-12-24, phase 3, step 1: candidates v5** (`src/run_biencoder_infer.py`, 0.61 GPU h; `src/run_candidates_v5.py`, Kaggle CPU
+  `candidates-v5`, 76 min, peak 12.5 GB). v3 searches + phase 1 searches + bi-encoder top-2, retrained pruner (39 features),
+  for all validation S1 and all 300k train S1.
+
+  | report half | recall ALL | India | US | avg / median / p95 per S1 |
+  |---|---|---|---|---|
+  | v3 | 96.85% | 93.96% | 98.78% | 6.56 / 6 / 10 |
+  | v5, tau 0.05, cap 20 | 98.01% | 97.17% | 98.57% | 4.90 / 5 / 8 |
+  | v5, tau 0.01, cap 15 | 98.66% | 98.04% | 99.08% | 6.60 / 6 / 13 |
+  | **v5, tau 0.0075, cap 12 (matcher lists)** | **98.69%** | 98.07% | 99.10% | 6.83 / 6 / 12 |
+
+  - Non-Latin names with an address: 99.8%. Empty addresses are now about half of what is still missed
+    (India 85.6%, US 86.0%; the starting lists hold 91–92%).
