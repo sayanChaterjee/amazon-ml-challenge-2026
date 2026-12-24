@@ -3,6 +3,85 @@
 For every test Source 1 (S1) business, the pipeline finds the matching Source 2 / Source 3 (S2/S3) records.
 It produces `output/matching_results.tsv` and `output/candidate_pairs.tsv`.
 
+There are two versions:
+
+| version | validation macro F0.5 | leaderboard | runs on |
+|---|---|---|---|
+| **Redesign** (after the competition) | **0.9879** (India 0.9869, US 0.9885) | not submitted | validation data only |
+| Submitted version | 0.9786 (India 0.967, US 0.987) | 0.972 | train and test, writes both output files |
+
+Validation = the odd-numbered half of 99,994 held-out S1 businesses; thresholds are tuned on the even-numbered half.
+[Redesign](#redesign) describes the new version. Everything from [Submitted version](#submitted-version) on describes the
+one that produced the competition files. Experiment log: `../../EXPERIMENTS.md`.
+
+## Redesign
+
+```
+normalisation norm-v3 (unchanged)
+  -> blocking: TF-IDF searches of v3
+             + states that are often confused (e.g. Telangana / Andhra Pradesh)
+             + name search over the whole country for records without an address
+             + bi-encoder search for names in Indian scripts
+  -> retrained pruner                      6.83 candidates per S1, recall 98.69%
+  -> matcher v5: two-stage LightGBM        F0.5 0.9832
+  -> mDeBERTa cross-encoder on borderline pairs (0.02 < p < 0.98), p = 0.35 p_matcher + 0.65 p_ce,
+     threshold 0.65, margin 0.7, one owner per S2/S3 record              F0.5 0.9873
+  -> second look at records without an address                           F0.5 0.9879
+```
+
+| report half | submitted version | redesign |
+|---|---|---|
+| candidate recall / candidates per S1 | 96.85% / 6.56 | 98.69% / 6.83 |
+| macro F0.5 | 0.9786 | **0.9879** |
+| precision / recall | 0.9965 / 0.9475 | 0.9973 / 0.9677 |
+| S1 without any match | 0.9849 | 0.9939 |
+
+### Reproduce it
+Each step ran as a Kaggle notebook in `../../jobs/<job>/`, with the script embedded. Run them in this order, attaching the
+listed jobs' outputs as inputs. To run them under another Kaggle account, change the account name in each job's
+`kernel-metadata.json` (`id`, `dataset_sources`, `kernel_sources`). To rebuild a notebook after editing a script, use
+`../../jobs/build_notebook.py`.
+
+| # | job | script in `src/` | needs | hardware, time |
+|---|---|---|---|---|
+| 1 | `phase0-eda` | `eda.py` | – | CPU, 7 min |
+| 2 | `normalise-v3` | `run_normalise.py` | 1 | CPU, 18 min |
+| 3 | `blocking-train-india`, `blocking-train-us`, then `blocking-eval-v3` | `run_blocking_eval.py` | 1, 2 | CPU, 39 + 46 + 25 min |
+| 4 | `blocking-v4` | `run_blocking_v4.py` | 1–3 | CPU, 48 min |
+| 5 | `biencoder-trial` (trains the bi-encoder) | `run_biencoder.py` | 1–4 | 2x T4, 44 min |
+| 6 | `biencoder-infer` | `run_biencoder_infer.py` | 2, 5 | 2x T4, 37 min |
+| 7 | `blocking-train300-india`, `-us0`, `-us1` (parallel) | `run_blocking_eval.py` | 1, 2 | CPU |
+| 8 | `candidates-v5` | `run_candidates_v5.py` | 1, 2, 6, 7 | CPU, 76 min |
+| 9 | `model-v5` | `run_model_v5.py` | 1, 2, 8 | CPU, 57 min |
+| 10 | `ce-train-v5` | `run_ce_train_v5.py` | 1, 8, 9 | 2x T4, 2 h |
+| 11 | `second-look` | `run_second_look.py` | 1, 2, 9, 10 | CPU, 6 min |
+
+- All jobs also read the Parquet copy of the organiser data (`convert_to_parquet.py`, uploaded as a private dataset).
+- Step 4 is needed only for the report of step 5; its searches run again inside step 8.
+- Step 9 takes its LightGBM settings from `configs/best_config.json`. The Kaggle job reads the identical file from the
+  older job `model-v3-exp`; pass `--config configs/best_config.json` to use the copy in this repository.
+- Step 11 writes the final validation matches, `final_matches.parquet`, and its report, `second_look.md`.
+- Steps 5, 6 and 10 need two GPUs to match these times. Seeds are fixed (42), but GPU training can differ slightly between runs.
+- Tests: `python -m pytest tests`. `tests/test_ce_train.py` needs `torch` and is skipped without it.
+
+Pretrained models, both MIT licence and fine-tuned only on the provided training data: `intfloat/multilingual-e5-base`
+(bi-encoder) and `microsoft/mdeberta-v3-base` (cross-encoder).
+
+### What was learned
+- Most of the gain came from finding more true pairs. India rose from 0.967 to 0.987, mainly through names in Indian scripts.
+- mDeBERTa beat DistilBERT on the same 200,000 training pairs by 0.0017; training mostly on hard pairs did not help.
+- Links between S2 and S3 records added nothing (`run_link_check.py`), so they are not used.
+
+### Limits
+- **No test output.** The new blocking and the later steps cover train and validation only. Producing the two competition files
+  would need the test side of steps 7–11; the bi-encoder hits for test already come out of step 6.
+- **France is not measured.** The training data has only India and the US. A matcher trained on one country alone scored 0.967
+  (India to US) and 0.899 (US to India) on the other, so expect a new country to score lower. For an unseen country, a
+  cross-encoder weight of 0.35–0.5 looked safer than the 0.65 tuned on India and the US.
+- **Most of what is still missed has no address.** Often several businesses share the name, so the data cannot settle it.
+
+## Submitted version
+
 **Final submission (leaderboard 0.972):**
 - validation macro F0.5 **0.9786** (US 0.987, India 0.967; precision 0.997, recall 0.947);
 - model: two-stage LightGBM (v4), with a fine-tuned multilingual cross-encoder re-scoring the borderline pairs;
@@ -11,7 +90,7 @@ It produces `output/matching_results.tsv` and `output/candidate_pairs.tsv`.
 
 Methodology: `../../SOLUTION_REPORT.md`. Experiment log: `../../EXPERIMENTS.md`.
 
-## Pipeline at a glance
+### Pipeline at a glance
 ```
 TSV -> Parquet -> EDA + S1-grouped split -> normalisation (norm-v3)
     -> blocking v3: TF-IDF searches + pruner  -> candidates (train / val / test)  = candidate_pairs.tsv

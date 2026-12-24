@@ -668,3 +668,14 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
   - Records with an address: name + address links would add 22 true pairs of 3,823 missed.
   - Limits: the true owner stood in for S1 outside validation; the "no link" variant still scored the pairs found through links, so its
     gain must be confirmed on the normal candidate lists before it is kept.
+- **2026-12-25, last step: second look at empty-address records** (`src/run_second_look.py`, Kaggle CPU `second-look`, about 6 min).
+  A small LightGBM (15 features, tune half) decides the empty-address pairs of the normal candidate lists again. **Kept; final result.**
+
+  | report half | overall | India | US | singletons | precision | recall | empty-address accepted / right |
+  |---|---|---|---|---|---|---|---|
+  | blend | 0.9873 | 0.9862 | 0.9880 | 0.9928 | 0.9973 | 0.9658 | 3,771 / 3,636 |
+  | only an own threshold for these records | 0.9872 | 0.9861 | 0.9879 | 0.9935 | 0.9973 | 0.9656 | 3,756 / 3,625 |
+  | **second look** | **0.9879** | 0.9869 | 0.9885 | 0.9939 | 0.9973 | 0.9677 | 4,124 / 3,996 |
+
+  - Gain +0.0006 ± 0.0002. The final score was recomputed from the saved matches and the raw ground truth with separate code.
+  - The redesign was not run on the test set (competition closed), so it has no leaderboard score.

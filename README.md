@@ -2,7 +2,7 @@
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0 / MIT](https://img.shields.io/badge/License-MIT%2FApache%202.0-green.svg)](LICENSE)
-[![Validation F0.5](https://img.shields.io/badge/Val%20Macro%20F0.5-0.9786-brightgreen.svg)](#results)
+[![Validation F0.5](https://img.shields.io/badge/Val%20Macro%20F0.5-0.9879-brightgreen.svg)](#results)
 [![Leaderboard](https://img.shields.io/badge/Live%20LB%20Rank-~1756-orange.svg)](#results)
 
 An end-to-end, high-performance, country-agnostic entity resolution pipeline designed for the **Amazon ML Challenge 2026**. The system resolves millions of business entities across heterogeneous data sources (`Source 1`, `Source 2`, and `Source 3`) under strict runtime, candidate set size, and precision constraints.
@@ -18,6 +18,18 @@ An end-to-end, high-performance, country-agnostic entity resolution pipeline des
 ---
 
 ## 📊 Results Summary
+
+| Version | Validation macro F0.5 | India | US | Candidate recall | Leaderboard |
+|---|---|---|---|---|---|
+| **Redesign** (after the competition) | **0.9879** | 0.9869 | 0.9885 | 98.69% at 6.8 per entity | not submitted |
+| Submitted version | 0.9786 | 0.9665 | 0.9866 | 96.85% at 6.6 per entity | 0.9720 |
+
+The redesign finds more true pairs (names in Indian scripts, records without an address, commonly confused states) and
+replaces DistilBERT with a fine-tuned mDeBERTa cross-encoder. It was run on validation data only, so it has no test output
+or leaderboard score. How it works and how to reproduce it:
+[code/business_entity_resolution/README.md](code/business_entity_resolution/README.md#redesign).
+
+The rest of this page describes the submitted version.
 
 - **Live Leaderboard Rank:** ~1756 (Public LB Score: **0.9720**)
 - **Validation Macro $F_{0.5}$:** **0.9786** (Precision: **0.9965**, Recall: **0.9475**)
@@ -138,5 +150,5 @@ Place competition TSV datasets in `dataset/train/` and `dataset/test/`:
 
 ## 📜 Compliance & Open Source Licenses
 - Built strictly using open-source libraries: `LightGBM` (MIT), `scikit-learn` (BSD-3), `polars` (MIT), `rapidfuzz` (MIT), `anyascii` (ISC), `PyTorch` (BSD-3), and `transformers` (Apache-2.0).
-- Pretrained weights: `distilbert-base-multilingual-cased` (Apache-2.0, ~135M params, strictly within competition parameter caps).
+- Pretrained weights: `distilbert-base-multilingual-cased` (Apache-2.0, ~135M params, strictly within competition parameter caps). The redesign uses `intfloat/multilingual-e5-base` and `microsoft/mdeberta-v3-base` (both MIT).
 - No external lookups, private APIs, or test-label leakage.
