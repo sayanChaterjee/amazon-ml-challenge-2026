@@ -653,3 +653,18 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
   India -> US 0.9672 / 0.9695 / 0.9703 / 0.9696 / 0.9684 / 0.9692; US -> India 0.8991 / 0.8996 / 0.8993 / 0.9044 / 0.9004 / 0.8933.
   - This replaces the step 1 warning about high weights (that matcher had seen both countries). A moderate weight (0.35–0.5) suits France.
   - Limit: only 45% (India -> US) and 32% (US -> India) of the borderline pairs had a cross-encoder score; the others kept the matcher's.
+- **2026-12-25, phase 5 check: S2–S3 links** (`src/run_link_check.py`, Kaggle CPU `link-check`, about 7 min). **Links not built.**
+  Empty-address records judged again by a small LightGBM (trained on the tune half, threshold on out-of-fold scores), report half:
+
+  | variant | overall | empty-address pairs accepted | of them right |
+  |---|---|---|---|
+  | current (matcher v5 + mDeBERTa) | 0.9873 | 3,771 | 3,636 |
+  | judged again, no link features | **0.9879** | 4,126 | 4,002 |
+  | judged again, with link features | 0.9879 | 4,014 | 3,919 |
+
+  - Judging again: +0.0006 ± 0.0002. Links on top: 0.0000 ± 0.0001.
+  - Of 4,104 missed empty-address pairs only 375 share the normalised full name with accepted records of the right S1 and of no other S1.
+    Such a link is right 67% of the time when the S1 has that name too, 36% when it does not.
+  - Records with an address: name + address links would add 22 true pairs of 3,823 missed.
+  - Limits: the true owner stood in for S1 outside validation; the "no link" variant still scored the pairs found through links, so its
+    gain must be confirmed on the normal candidate lists before it is kept.
