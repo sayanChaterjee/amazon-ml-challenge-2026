@@ -45,6 +45,29 @@ def batches(n_chars: np.ndarray, size: int, pool: int = 50) -> list[np.ndarray]:
     return [out[i] for i in rng.permutation(len(out))]
 
 
+def wrap(model, device_ids=None):
+    """DDP without the word embeddings: their gradient (250k x 768) is mostly zero, so sync_rows sends only the used rows."""
+    import torch
+    emb = model.get_input_embeddings().weight
+    name = next(k for k, v in model.named_parameters() if v is emb)
+    ddp = torch.nn.parallel.DistributedDataParallel
+    ddp._set_params_and_buffers_to_ignore_for_model(model, [name])
+    return ddp(model, device_ids=device_ids), emb
+
+
+def sync_rows(emb, ids) -> None:
+    """Average the embedding gradient over the ranks, on the rows of the token ids that any rank used."""
+    import torch
+    import torch.distributed as dist
+    used = torch.zeros(emb.shape[0], dtype=torch.uint8, device=emb.device)
+    used[ids.flatten()] = 1
+    dist.all_reduce(used, op=dist.ReduceOp.MAX)
+    rows = used.nonzero().squeeze(1)
+    g = emb.grad[rows]
+    dist.all_reduce(g)
+    emb.grad[rows] = g / dist.get_world_size()
+
+
 def worker(out: Path, train_min: float) -> None:
     import torch
     import torch.distributed as dist
@@ -59,7 +82,7 @@ def worker(out: Path, train_min: float) -> None:
     model = AutoModelForSequenceClassification.from_pretrained(MODEL, num_labels=1).float().cuda()
     if not r:
         dist.barrier()
-    net = torch.nn.parallel.DistributedDataParallel(model, device_ids=[r])
+    net, emb = wrap(model, [r])
     enc = lambda a, b: tok(a, b, truncation=True, max_length=MAX_LEN, padding=True, return_tensors="pt").to("cuda")
 
     d = pl.read_parquet(WORK / "train.parquet")
@@ -76,10 +99,12 @@ def worker(out: Path, train_min: float) -> None:
         for g in opt.param_groups:
             g["lr"] = LR * lr_scale(s, total)
         with torch.autocast("cuda", dtype=torch.float16):
-            logit = net(**enc([a[i] for i in c], [b[i] for i in c])).logits
+            x = enc([a[i] for i in c], [b[i] for i in c])
+            logit = net(**x).logits
         loss = lossf(logit.float().squeeze(-1), torch.tensor(y[c], device="cuda"))
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
+        sync_rows(emb, x["input_ids"])
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         scaler.step(opt)
@@ -90,11 +115,16 @@ def worker(out: Path, train_min: float) -> None:
             if not np.isfinite(seen[-1]):
                 raise FloatingPointError(f"loss {seen[-1]} at step {s}")
         if s == WARM:
+            lo = torch.stack([v.detach().double().sum() for v in model.parameters()])
+            hi = lo.clone()
+            dist.all_reduce(lo, op=dist.ReduceOp.MIN)
+            dist.all_reduce(hi, op=dist.ReduceOp.MAX)
+            assert torch.equal(lo, hi), "the GPUs hold different weights"
             fit = torch.tensor([int(train_min * 60 / ((time.time() - t0) / WARM))], device="cuda")
             dist.broadcast(fit, 0)
             total = min(total, int(fit))
             if not r:
-                log(f"{total:,} of {len(todo):,} steps fit into {train_min} min")
+                log(f"{total:,} of {len(todo):,} steps fit into {train_min} min ({s * BATCH / (time.time() - t0):.0f} pairs/s)")
         if not r and s % 1000 == 0:
             log(f"  step {s:,}/{total:,} loss {np.mean(seen[-50:]):.4f} ({s * BATCH / (time.time() - t0):.0f} pairs/s)")
         if not r and s % 5000 == 0:
@@ -125,7 +155,7 @@ def main() -> None:
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--n", type=int, default=1_360_000)
     ap.add_argument("--n-val", type=int)
-    ap.add_argument("--train-min", type=float, default=115.0)
+    ap.add_argument("--train-min", type=float, default=110.0)
     ap.add_argument("--worker", action="store_true")
     a = ap.parse_args()
     if a.worker:
