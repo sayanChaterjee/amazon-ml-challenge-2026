@@ -37,12 +37,13 @@ def main() -> None:
     ap.add_argument("--owner", default="sayanchatterjee264", help="Kaggle user that owns the job")
     ap.add_argument("--datasets", nargs="*", default=["sayanchatterjee264/amazon-ml-2026"], help="dataset_sources")
     ap.add_argument("--modules", nargs="*", default=[], help="src/ modules the script imports")
+    ap.add_argument("--skip-pins", nargs="*", default=[], help="requirements this job does not need (e.g. torch)")
     a = ap.parse_args()
 
     pins = [
         line.strip()
         for line in REQS.read_text().splitlines()
-        if line.strip() and not line.startswith("#") and line.split("==")[0].lower() not in KAGGLE_SKIP
+        if line.strip() and not line.startswith("#") and line.split("==")[0].lower() not in KAGGLE_SKIP | set(a.skip_pins)
     ]
     script = Path(a.script).resolve()
     argv = [script.name, *shlex.split(a.args)]
