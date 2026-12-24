@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from blocking_extra import (EXTRA_FEATURES, cross_state, empty_address, extra_matrix, learn_confusable, legal_same,  # noqa: E402
+from blocking_extra import (EXTRA_FEATURES, cross_state, empty_address, extra_matrix, bi_hits, learn_confusable, legal_same,  # noqa: E402
                             merge, neighbours, widen)
 from candidates import METHODS, add_best  # noqa: E402
 
@@ -54,6 +54,7 @@ def test_empty_address_searches_country_and_breaks_ties_by_legal_form():
     assert r.filter(pl.col("pi") == 0).sort("rank")["qi"].to_list() == [1, 0]  # same name: inc first
     assert r.filter((pl.col("pi") == 2) & (pl.col("rank") == 1))["qi"].to_list() == [2]
     only = empty_address(s1, pool, np.array([True, False, False]), m=2, max_df=1.0)
+    assert r.filter(pl.col("pi") == 0)["aux"].to_list() == [2.0, 2.0]  # two S1 could own it
     assert only.filter(pl.col("pi") == 0).select("qi", "rank").rows() == [(0, 2)]  # unwanted S1 still competes
 
 
@@ -67,7 +68,7 @@ def test_merge_keeps_v3_rows_and_features_align():
         cols |= {f"rank_{m}": pl.Int64, f"score_{m}": pl.Float32}
     v3 = add_best(pl.DataFrame([{"scope": "state", "s1": "a", "cand": "x", "rank_name": 1, "score_name": 0.5}], schema=cols))
     extra = pl.DataFrame({"s1": ["a", "a", "a"], "cand": ["x", "y", "z"], "method": ["empty_rev", "xs_rev", "empty_rev"],
-                          "score": [0.9, 0.8, 0.1], "rank": [1, 2, 99], "best": [0.9, 1.0, 1.0]})
+                          "score": [0.9, 0.8, 0.1], "rank": [1, 2, 99], "best": [0.9, 1.0, 1.0], "aux": [3.0, None, None]})
     w = merge(v3, widen(extra)).sort("cand")
     assert w["cand"].to_list() == ["x", "y"]  # z is past the rank limit
     assert w["best_name"].to_list() == [0.5, 0.5] and w["scope"].null_count() == 0
@@ -77,3 +78,11 @@ def test_merge_keeps_v3_rows_and_features_align():
                      pl.DataFrame({"cand": ["y", "x"], "p_legal": ["inc", "llc"], "f_addr_empty": [0, 1]}))
     col = lambda n: X[:, EXTRA_FEATURES.index(n)].tolist()
     assert col("f_state_conf") == [0, 1] and col("f_legal_same") == [1, 0] and col("f_addr_empty") == [1, 0] and col("f_s1_name_n") == [7, 7]
+
+
+def test_bi_hits_lead_is_against_the_best_other_s1():
+    h = pl.DataFrame({"s1": ["a", "b", "c"], "cand": ["x"] * 3, "method": ["bi_rev"] * 3, "score": [0.9, 0.7, 0.6], "rank": [1, 2, 3], "best": [0.9] * 3})
+    r = bi_hits(h)
+    assert r["s1"].to_list() == ["a", "b"] and np.allclose(r["aux"], [0.2, -0.2])
+    w = widen(r)
+    assert np.allclose(w.sort("s1")["gap_bi_rev"], [0.0, 0.2]) and w["score_empty_rev"].null_count() == 2

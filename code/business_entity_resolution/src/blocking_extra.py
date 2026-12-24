@@ -18,12 +18,14 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from blocking import NGRAMS, _topn, texts
 
-EXTRA = ("xs_fwd", "xs_rev", "empty_rev")
-LIMITS = {"xs_fwd": 20, "xs_rev": 5, "empty_rev": 5}  # ranks that enter the pruner's starting list
+EXTRA = ("xs_fwd", "xs_rev", "empty_rev", "bi_rev")
+LIMITS = {"xs_fwd": 20, "xs_rev": 5, "empty_rev": 5, "bi_rev": 2}  # ranks that enter the pruner's starting list
 CONF_MIN_N, CONF_MIN_SHARE = 100, 0.01
 EMPTY_POOL_K = 30  # S1 fetched per empty-address record before the legal-form tie-break
-SCHEMA = {"qi": pl.Int64, "pi": pl.Int64, "method": pl.String, "score": pl.Float32, "rank": pl.Int64, "best": pl.Float32}
-EXTRA_FEATURES = [*[f"score_{m}" for m in EXTRA], *[f"rank_{m}" for m in EXTRA], "gap_xs_rev", "gap_empty_rev",
+CLOSE = 0.9  # an S1 "could own" an empty-address record if its cosine is >= CLOSE x the record's best
+SCHEMA = {"qi": pl.Int64, "pi": pl.Int64, "method": pl.String, "score": pl.Float32, "rank": pl.Int64, "best": pl.Float32, "aux": pl.Float32}
+EXTRA_FEATURES = [*[f"score_{m}" for m in EXTRA], *[f"rank_{m}" for m in EXTRA], "gap_xs_rev", "gap_empty_rev", "gap_bi_rev",
+                  "aux_empty_rev", "aux_bi_rev",
                   "f_state_conf", "f_addr_empty", "f_s1_name_n", "f_legal_same"]
 
 
@@ -49,7 +51,8 @@ def _fit(texts_: list[str], max_df: float) -> TfidfVectorizer:
 
 
 def _frame(method: str, qi, pi, score, rank, best) -> pl.DataFrame:
-    return pl.DataFrame({"qi": qi, "pi": pi, "method": [method] * len(qi), "score": score, "rank": rank, "best": best}, schema=SCHEMA)
+    return pl.DataFrame({"qi": qi, "pi": pi, "method": [method] * len(qi), "score": score, "rank": rank, "best": best,
+                         "aux": np.full(len(qi), np.nan, np.float32)}, schema=SCHEMA)
 
 
 def cross_state(s1: pl.DataFrame, pool: pl.DataFrame, wanted: np.ndarray, nb: dict[str, set[str]], k: int, m: int,
@@ -96,7 +99,8 @@ def empty_address(s1: pl.DataFrame, pool: pl.DataFrame, wanted: np.ndarray, m: i
     agree = legal_same(pl.Series("a", s1["legal"].to_numpy()[c], dtype=pl.String), pl.Series("b", pool["legal"].to_numpy()[pi[r]], dtype=pl.String))
     x = (x.with_columns(_t=agree.replace_strict({1: 0, -1: 1, 0: 2}, return_dtype=pl.Int8), _s=pl.col("score").round(4))
          .sort("pi", "_s", "_t", "qi", descending=[False, True, False, False])
-         .with_columns(rank=pl.int_range(1, pl.len() + 1, dtype=pl.Int64).over("pi"), best=pl.col("score").max().over("pi")))
+         .with_columns(rank=pl.int_range(1, pl.len() + 1, dtype=pl.Int64).over("pi"), best=pl.col("score").max().over("pi"),
+                       aux=(pl.col("score") >= CLOSE * pl.col("score").max().over("pi")).sum().over("pi").cast(pl.Float32)))
     x = x.filter((pl.col("rank") <= m) & pl.Series(wanted[x["qi"].to_numpy()]))
     return x.with_columns(method=pl.lit("empty_rev")).select(list(SCHEMA))
 
@@ -108,14 +112,23 @@ def legal_same(a: pl.Series, b: pl.Series) -> pl.Series:
 
 
 def widen(extra: pl.DataFrame) -> pl.DataFrame:
-    """Long extra hits (s1, cand, method, score, rank, best) -> one row per pair, only ranks within LIMITS."""
+    """Long extra hits (s1, cand, method, score, rank, best, aux) -> one row per pair, only ranks within LIMITS.
+    aux: empty_rev = how many S1 could own the record (CLOSE); bi_rev = the score's lead over the record's best other S1."""
     out = None
     for m in EXTRA:
         d = extra.filter((pl.col("method") == m) & (pl.col("rank") <= LIMITS[m])).select(
             "s1", "cand", pl.col("score").alias(f"score_{m}"), pl.col("rank").alias(f"rank_{m}"),
-            (pl.col("best") - pl.col("score")).alias(f"gap_{m}"))
+            (pl.col("best") - pl.col("score")).alias(f"gap_{m}"), pl.col("aux").alias(f"aux_{m}"))
         out = d if out is None else out.join(d, on=["s1", "cand"], how="full", coalesce=True)
-    return out.drop("gap_xs_fwd")
+    return out.drop("gap_xs_fwd", "aux_xs_fwd", "aux_xs_rev")
+
+
+def bi_hits(h: pl.DataFrame) -> pl.DataFrame:
+    """Saved bi-encoder hits (top-k S1 per record: s1, cand, method, score, rank, best) + aux = lead over the best other S1."""
+    second = h.filter(pl.col("rank") == 2).select("cand", _s2="score")
+    return (h.filter(pl.col("rank") <= LIMITS["bi_rev"]).join(second, on="cand", how="left")
+            .with_columns(aux=pl.when(pl.col("rank") == 1).then(pl.col("score") - pl.col("_s2")).otherwise(pl.col("score") - pl.col("best")), method=pl.lit("bi_rev"))
+            .select("s1", "cand", *[pl.col(c).cast(SCHEMA[c]) for c in ("method", "score", "rank", "best", "aux")]))
 
 
 def merge(wide: pl.DataFrame, extra_wide: pl.DataFrame) -> pl.DataFrame:
