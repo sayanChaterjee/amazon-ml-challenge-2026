@@ -569,3 +569,19 @@ One row per experiment. Val F0.5 is macro F0.5 on held-out S1 entities (validati
     Indian script with an address 83.7% -> 85.2% (the starting list itself only has 85.4%, so the search is the limit).
   - Cost: the empty-address search takes 5 min (India) and 22 min (US); cross-state under 2 min each.
   - No model yet, so no val F0.5.
+- **2026-12-24, phase 2: bi-encoder for non-Latin names** (`src/run_biencoder.py`; Kaggle 2x T4 `biencoder-trial`, 44 min,
+  0.74 GPU h). `intfloat/multilingual-e5-base` fine-tuned on 245,504 true pairs of role "unused" S1 (17 min; the loss was
+  already ~0 by step 200 of 959). Every non-Latin S2/S3 record (752,869, India only) searches all 883,188 Indian S1.
+
+  | report half, India | pairs per S1 | recall, India | recall, non-Latin records |
+  |---|---|---|---|
+  | v4 list | 7.02 | 95.44% | 85.12% |
+  | bi-encoder top-1 alone | 0.86 | – | 99.21% |
+  | **v4 list + bi-encoder top-1, kept** | **7.24** | **98.01%** | **99.45%** |
+  | v4 list + bi-encoder top-2 | 8.08 | 98.06% | 99.73% |
+
+  - US + India: about 98.64% at 6.68 per S1 (combined from the per-country numbers; the pruner is not retrained yet).
+  - Checked separately from the saved hits and the raw ground truth: top-1 recall 99.18% on all validation and 99.21% on the
+    report half; 3,899 of the 4,046 non-Latin pairs missing from the v3 candidates are found.
+  - 27% of the top-1 hits are records that match no S1, so the matcher still has to reject those.
+  - The hits cover validation + pruner train S1 only. The matcher's train S1 and the test set still need a GPU run.
